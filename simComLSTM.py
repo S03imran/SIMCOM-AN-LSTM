@@ -3,16 +3,20 @@ import numpy as np
 import pandas as pd
 from keras_self_attention import SeqSelfAttention
 
-from sklearn.metrics import roc_auc_score, average_precision_score, recall_score, \
-    precision_score, f1_score, precision_recall_curve, accuracy_score, balanced_accuracy_score
+from sklearn.metrics import (
+    roc_auc_score, average_precision_score, recall_score,
+    precision_score, f1_score, precision_recall_curve,
+    accuracy_score, balanced_accuracy_score
+)
+from sklearn.preprocessing import MinMaxScaler
 
 # -------------------------------------methods called-----------------------------------------------
 
-from elp_all_link_pred_algo import aa, ra, cclp, cclp2, cn, pa, jc, car, \
+from elp_all_link_pred_algo import (
+    aa, ra, cclp, cclp2, cn, pa, jc, car,
     rooted_pagerank_linkpred, normalize, clp_id_main, elp, nlc
-
-from comm_dyn import features_comm_opti,local_path
-from sklearn.model_selection import train_test_split
+)
+from comm_dyn import features_comm_opti, local_path, extract_pair_features
 
 import time
 import random
@@ -20,28 +24,17 @@ from xlwt import Workbook
 import xlrd
 import datetime
 import os
-import shutil
-import subprocess
-import sys
-from psutil import virtual_memory
-from scipy.stats import friedmanchisquare
-import scikit_posthocs as sci_post
-
-
 import tensorflow as tf
 from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import LSTM, Dense
+from tensorflow.keras.layers import LSTM, Dense, GlobalAveragePooling1D
 
-
-from networkx import read_gml
 
 if __name__ == '__main__':
     starttime_full = time.time()
     var_dict_main = {}
 
-    def auprgraph_all (adj,file_name,algo):
-        #print("for algo - "+str(algo))
-        file_write_name = './result_all_elp/result_'+algo+'/' + file_name + ".txt"
+    def auprgraph_all(adj, file_name, algo):
+        file_write_name = './result_all_elp/result_' + algo + '/' + file_name + ".txt"
         os.makedirs(os.path.dirname(file_write_name), exist_ok=True)
         starttime_aup = time.time()
         ratio = []
@@ -56,291 +49,175 @@ if __name__ == '__main__':
         G = nx.Graph(adj)
         G.remove_edges_from(nx.selfloop_edges(G))
         print("nodes - " + str(len(adj)) + " edges - " + str(G.number_of_edges()) + " name - " + str(file_name))
-        for i in [0.7,0.8,0.9]: # range is the fraction of edge values included in the graph
+        for i in [0.7, 0.8, 0.9]:
             print("nodes - " + str(len(adj)) + " edges - " + str(G.number_of_edges()) + " name - " + str(file_name))
-            print ("For ratio : " , i-1)
-            if algo in ["cn","aa","jc","pa","cclp","clp_id_main","elp","nlc","cosp","mfi","l3","act","cclp2","car","lp"]:
-                print("algo - "+algo)
+            print("For ratio : ", i - 1)
+            if algo in ["cn", "aa", "jc", "pa", "cclp", "clp_id_main", "elp", "nlc", "cosp", "mfi", "l3", "act", "cclp2", "car", "lp"]:
+                print("algo - " + algo)
                 avg_array = avg_seq_all(G, file_name, i, algo)
             elif algo in ["feature_comm_opti"]:
                 avg_array = avg_seq(G, file_name, i, algo)
             aupr.append(avg_array[0])
-            #recall.append(avg_array[1])
             auc.append(avg_array[1])
             avg_prec.append(avg_array[2])
-            #acc_score.append(avg_array[4])
-            #bal_acc_score.append(avg_array[5])
-            #f1.append(avg_array[6])
-            #prec.append(avg_array[7])
-            ratio.append(i-1)
+            ratio.append(i - 1)
+
         print("Ratio:-", ratio)
-        print("AUPR:-",aupr)
-        #print("Recall:-",recall)
-        print("AUC:-",auc)
-        print("Avg Precision:-",avg_prec)
-        #print("Accuracy Score:-",acc_score)
-        #print("Balanced Accuracy Score:-", bal_acc_score)
-        #print("F1 Score:-", f1)
-        #print("Precision Score:-", prec)
+        print("AUPR:-", aupr)
+        print("AUC:-", auc)
+        print("Avg Precision:-", avg_prec)
         endtime_aup = time.time()
         print('That aup took {} seconds'.format(endtime_aup - starttime_aup))
 
-        # Workbook is created
         wb = Workbook()
-        # add_sheet is used to create sheet.
         sheet1 = wb.add_sheet('Sheet 1', cell_overwrite_ok=True)
         sheet1.write(0, 0, 'Ratio')
         sheet1.write(0, 1, 'AUPR')
-        #sheet1.write(0, 2, 'RECALL')
         sheet1.write(0, 2, 'AUC')
         sheet1.write(0, 3, 'AVG PRECISION')
-        #sheet1.write(0, 5, 'ACCURACY SCORE')
-        #sheet1.write(0, 6, 'BAL ACCURACY SCORE')
-        #sheet1.write(0, 7, 'F1 MEASURE')
-        #sheet1.write(0, 8, 'PRECISION')
         for i in range(3):
-            sheet1.write(3 - i, 0, ratio[i]*-1)
+            sheet1.write(3 - i, 0, ratio[i] * -1)
             sheet1.write(3 - i, 1, aupr[i])
-            #sheet1.write(5 - i, 2, recall[i])
             sheet1.write(3 - i, 2, auc[i])
             sheet1.write(3 - i, 3, avg_prec[i])
-            #sheet1.write(5 - i, 5, acc_score[i])
-            #sheet1.write(5 - i, 6, bal_acc_score[i])
-            #sheet1.write(5 - i, 7, f1[i])
-            #sheet1.write(5 - i, 8, prec[i])
 
-        wb.save('./result_all_elp/result_'+algo+'/' + file_name + ".xls")
+        wb.save('./result_all_elp/result_' + algo + '/' + file_name + ".xls")
 
         currentDT = datetime.datetime.now()
         print(str(currentDT))
 
-        file_all = open('./result_all_elp/current_all.txt','a')
-        text_final = "full algo = "+algo+" file name = "+file_name+" time = "+\
-                     str((endtime_aup - starttime_aup))+" date_time = "+str(currentDT)+"\n"
-        file_all.write(text_final)
-        print(text_final)
-        file_all.close()
+        with open('./result_all_elp/current_all.txt', 'a') as file_all:
+            text_final = (
+                "full algo = " + algo + " file name = " + file_name + " time = " +
+                str((endtime_aup - starttime_aup)) + " date_time = " + str(currentDT) + "\n"
+            )
+            file_all.write(text_final)
+            print(text_final)
 
-        return aupr,ratio,recall,auc,avg_prec,acc_score,bal_acc_score,f1,prec
-    
-    
-
-    '''def avg_seq(g, file_name, ratio, algo):
-        start_time_ratio = time.time()
-        auc = 0
-        avg_prec = 0
-        avg_acc = 0
-        loop = 50
-        ratio = round(ratio, 1)
-        graph_original = g
-        print("avg sequential called for algo - " + str(algo) + " ratio - " + str(ratio))
-
-        for single_iter in range(loop):
-            print("old number of edges - " + str(len(graph_original.edges)) + " for ratio - " + str(ratio))
-            adj_original = nx.adjacency_matrix(graph_original).todense()
-            starttime = time.time()
-            edges = np.array(list(graph_original.edges))
-            nodes = list(range(len(adj_original)))
-            np.random.shuffle(edges)
-            edges_original = edges
-            edges_train = np.array(edges_original, copy=True)
-            np.random.shuffle(edges_train)
-            edges_train = random.sample(list(edges_train), int(ratio * (len(edges_train))))
-            graph_train = nx.Graph()
-            graph_train.add_nodes_from(nodes)
-            graph_train.add_edges_from(edges_train)
-            adj_train = nx.adjacency_matrix(graph_train).todense()
-            graph_test = nx.Graph()
-            graph_test.add_nodes_from(nodes)
-            graph_test.add_edges_from(edges_original)
-            graph_test.remove_edges_from(edges_train)
-            print("new number of edges - " + str(len(graph_train.edges)) + " for ratio - " + str(ratio))
-
-            if algo == 'feature_comm_opti':
-                m = 5
-                t = "mit"
-                prob_mat = features_comm_opti(m, t)
-
-            prob_mat = normalize(prob_mat)
-
-            # Define sequence length for LSTM
-            seq_length = 5  # You may adjust this as needed
-
-            # Reshape prob_mat into sequences for LSTM
-            sequences = []
-            labels = []
-            for i in range(0, prob_mat.shape[0] - seq_length + 1):
-                sequences.append(prob_mat[i:i+seq_length, :])
-                # Check if edge exists between the nodes represented by the sequence
-                if graph_train.has_edge(i, i+seq_length-1):
-                    labels.append(1)
-                else:
-                    labels.append(0)
-
-            sequences = np.array(sequences)
-            labels = np.array(labels)
-
-            # Split the data into training and testing sets
-            X_train, X_test, y_train, y_test = train_test_split(sequences, labels, test_size=0.2, random_state=42)
-
-            # Reshape y_train to match the shape of y_pred
-            y_train = np.expand_dims(y_train, axis=-1)
-
-            # Define LSTM model with attention layer
-            model = Sequential()
-            model.add(LSTM(32, input_shape=(seq_length, X_train.shape[2]), return_sequences=True))
-            model.add(SeqSelfAttention(attention_activation='sigmoid'))
-            model.add(Dense(1, activation='sigmoid'))
-            model.compile(loss='binary_crossentropy', optimizer='adam', metrics=['accuracy'])
-
-            # Train LSTM model
-            model.fit(X_train, y_train, epochs=5, batch_size=32)
-
-            # Evaluate LSTM model
-            y_pred = model.predict(X_test)
-
-            # Calculate AUC using the last timestep's prediction
-            y_pred_last = y_pred[:, -1, :]  # Extract predictions from the last timestep
-            auc += roc_auc_score(y_test, y_pred_last)
-
-            # Calculate average precision
-            avg_prec += average_precision_score(y_test, y_pred_last)
-
-            # Calculate accuracy
-            y_pred_binary = (y_pred_last > 0.5).astype(int)
-            avg_acc += accuracy_score(y_test, y_pred_binary)
-
-            endtime = time.time()
-            currentDT = datetime.datetime.now()
-
-            file_all = open('./result_all_elp/current.txt', 'a')
-            text_inside_single = "single algo = " + algo + " file name = " + file_name + \
-                                 " ratio = " + str(ratio) + " time = " + \
-                                 str(endtime - starttime) + " sec date_time = " + str(currentDT) + "\n"
-            file_all.write(text_inside_single)
-            print(text_inside_single)
-            file_all.close()
-            print("Shapes:")
-            print("X_train shape:", X_train.shape)
-            print("y_train shape:", y_train.shape)
-            print("X_test shape:", X_test.shape)
-            print("y_test shape:", y_test.shape)
-
-            print("Unique values in y_train:", np.unique(y_train))
-            print("Unique values in y_test:", np.unique(y_test))
-
-        # Calculate average AUC, average precision, and average accuracy
-        avg_auc = auc / loop
-        avg_avg_prec = avg_prec / loop
-        avg_avg_acc = avg_acc / loop
-
-        return avg_auc, avg_avg_prec, avg_avg_acc'''
-
+        return aupr, ratio, recall, auc, avg_prec, acc_score, bal_acc_score, f1, prec
 
     def avg_seq(g, file_name, ratio, algo):
         start_time_ratio = time.time()
-        auc = 0
-        avg_prec = 0
-        avg_acc = 0
+        aupr = 0.0
+        auc = 0.0
+        avg_prec = 0.0
         loop = 50
         ratio = round(ratio, 1)
         graph_original = g
         print("avg sequential called for algo - " + str(algo) + " ratio - " + str(ratio))
 
         for single_iter in range(loop):
-            print("old number of edges - " + str(len(graph_original.edges)) + " for ratio - " + str(ratio))
-            adj_original = nx.adjacency_matrix(graph_original).todense()
             starttime = time.time()
-            edges = np.array(list(graph_original.edges))
+            adj_original = nx.adjacency_matrix(graph_original).todense()
             nodes = list(range(len(adj_original)))
-            np.random.shuffle(edges)
-            edges_original = edges
-            edges_train = np.array(edges_original, copy=True)
-            np.random.shuffle(edges_train)
-            edges_train = random.sample(list(edges_train), int(ratio * (len(edges_train))))
+            edges_original = list(graph_original.edges())
+            random.shuffle(edges_original)
+
+            # Identical train/test edge split to avg_seq_all
+            num_train = int(ratio * len(edges_original))
+            edges_train = edges_original[:num_train]
+
             graph_train = nx.Graph()
             graph_train.add_nodes_from(nodes)
             graph_train.add_edges_from(edges_train)
-            adj_train = nx.adjacency_matrix(graph_train).todense()
+
             graph_test = nx.Graph()
             graph_test.add_nodes_from(nodes)
             graph_test.add_edges_from(edges_original)
             graph_test.remove_edges_from(edges_train)
-            print("new number of edges - " + str(len(graph_train.edges)) + " for ratio - " + str(ratio))
 
-            if algo == 'feature_comm_opti':
-                m = 2
-                t = "Eu-core"
-                prob_mat = features_comm_opti(m, t)
+            # --- 1. Leak-free internal split of graph_train for LSTM supervision ---
+            edges_train_shuffled = list(edges_train)
+            random.shuffle(edges_train_shuffled)
+            split_idx = int(0.8 * len(edges_train_shuffled))
+            feat_train_edges = edges_train_shuffled[:split_idx]
+            pos_train_pairs = edges_train_shuffled[split_idx:]
 
-            prob_mat = normalize(prob_mat)
+            graph_feat_train = nx.Graph()
+            graph_feat_train.add_nodes_from(nodes)
+            graph_feat_train.add_edges_from(feat_train_edges)
 
-            # Define sequence length for LSTM
-            seq_length = 5  # You may adjust this as needed
+            # Sample negative training pairs strictly from non-edges of graph_train
+            neg_train_pairs = []
+            seen_neg = set()
+            while len(neg_train_pairs) < len(pos_train_pairs):
+                u = random.choice(nodes)
+                v = random.choice(nodes)
+                if u != v and not graph_train.has_edge(u, v) and (u, v) not in seen_neg:
+                    seen_neg.add((u, v))
+                    seen_neg.add((v, u))
+                    neg_train_pairs.append((u, v))
 
-            # Reshape prob_mat into sequences for LSTM
-            sequences = []
-            labels = []
-            for i in range(0, prob_mat.shape[0] - seq_length + 1):
-                sequences.append(prob_mat[i:i+seq_length, :])
-                # Check if edge exists between the nodes represented by the sequence
-                if graph_train.has_edge(i, i+seq_length-1):
-                    labels.append(1)
-                else:
-                    labels.append(0)
+            train_pairs = pos_train_pairs + neg_train_pairs
+            y_train = np.array([1] * len(pos_train_pairs) + [0] * len(neg_train_pairs), dtype=np.float32)
 
-            sequences = np.array(sequences)
-            labels = np.array(labels)
+            X_train_raw = extract_pair_features(graph_feat_train, train_pairs)
 
-            # Split the data into training and testing sets
-            X_train, X_test, y_train, y_test = train_test_split(sequences, labels, test_size=0.2, random_state=42)
+            # Fit scaler ONLY on training features
+            scaler = MinMaxScaler()
+            X_train_scaled = scaler.fit_transform(X_train_raw)
+            # Shape: (num_train_pairs, 18, 1) -> independent per-pair feature sequence
+            X_train = X_train_scaled.reshape((X_train_scaled.shape[0], X_train_scaled.shape[1], 1))
 
-            # Reshape y_train to match the shape of y_pred
-            y_train = np.expand_dims(y_train, axis=-1)
+            # Shuffle training samples
+            perm = np.random.permutation(len(y_train))
+            X_train, y_train = X_train[perm], y_train[perm]
 
-            # Define LSTM model with attention layer
+            # --- 2. Train Attention-LSTM (matches Table 2: LSTM=32, Dense=32, Epochs=5, Batch=32) ---
+            tf.keras.backend.clear_session()
             model = Sequential()
-            model.add(LSTM(32, input_shape=(seq_length, X_train.shape[2]), return_sequences=True))
+            model.add(LSTM(32, input_shape=(X_train.shape[1], 1), return_sequences=True))
             model.add(SeqSelfAttention(attention_activation='sigmoid'))
+            model.add(GlobalAveragePooling1D())
+            model.add(Dense(32, activation='relu'))
             model.add(Dense(1, activation='sigmoid'))
             model.compile(loss='binary_crossentropy', optimizer='adam', metrics=['accuracy'])
+            model.fit(X_train, y_train, epochs=5, batch_size=32, verbose=0)
 
-            # Train LSTM model
-            model.fit(X_train, y_train, epochs=5, batch_size=32)
+            # --- 3. Evaluate on the EXACT same candidate set as avg_seq_all ---
+            eval_pairs = []
+            array_true = []
+            for i in range(len(adj_original)):
+                for j in range(len(adj_original)):
+                    if not graph_original.has_edge(i, j):
+                        eval_pairs.append((i, j))
+                        array_true.append(0)
+                    elif graph_test.has_edge(i, j):
+                        eval_pairs.append((i, j))
+                        array_true.append(1)
 
-            # Evaluate LSTM model
-            y_pred = model.predict(X_test)
+            X_test_raw = extract_pair_features(graph_train, eval_pairs)
+            X_test_scaled = scaler.transform(X_test_raw)
+            X_test = X_test_scaled.reshape((X_test_scaled.shape[0], X_test_scaled.shape[1], 1))
 
-            # Calculate AUC using the last timestep's prediction
-            y_pred_last = y_pred[:, -1, :]  # Extract predictions from the last timestep
-            auc += roc_auc_score(y_test, y_pred_last)
+            array_pred = model.predict(X_test, batch_size=256, verbose=0).ravel()
 
-            # Calculate average precision
-            avg_prec += average_precision_score(y_test, y_pred_last)
+            # --- 4. Compute metrics identically to avg_seq_all ---
+            prec_per, recall_per, _ = precision_recall_curve(array_true, array_pred)
+            prec_per = prec_per[::-1]
+            recall_per = recall_per[::-1]
+            aupr_value = np.trapz(prec_per, x=recall_per)
+            auc_value = roc_auc_score(array_true, array_pred)
+            avg_prec_value = average_precision_score(array_true, array_pred)
 
-            # Calculate accuracy
-            y_pred_binary = (y_pred_last > 0.5).astype(int)
-            avg_acc += accuracy_score(y_test, y_pred_binary)
+            aupr += aupr_value
+            auc += auc_value
+            avg_prec += avg_prec_value
 
             endtime = time.time()
             currentDT = datetime.datetime.now()
+            with open('./result_all_elp/current.txt', 'a') as file_all:
+                text_inside_single = (
+                    f"single algo = {algo} file name = {file_name} ratio = {ratio} "
+                    f"time = {endtime - starttime} sec date_time = {currentDT}\n"
+                )
+                file_all.write(text_inside_single)
+                print(text_inside_single)
 
-            file_all = open('./result_all_elp/current.txt', 'a')
-            text_inside_single = "single algo = " + algo + " file name = " + file_name + \
-                                 " ratio = " + str(ratio) + " time = " + \
-                                 str(endtime - starttime) + " sec date_time = " + str(currentDT) + "\n"
-            file_all.write(text_inside_single)
-            print(text_inside_single)
-            file_all.close()
-        # Calculate average AUC, average precision, and average accuracy
-        avg_auc = auc / loop
-        avg_avg_prec = avg_prec / loop
-        avg_avg_acc = avg_acc / loop
+        # Return order matches auprgraph_all: (AUPR, AUC, AVG_PREC)
+        return aupr / loop, auc / loop, avg_prec / loop
 
-        return avg_auc, avg_avg_prec, avg_avg_acc
-
-    def avg_seq_all(g, file_name, ratio, algo) :
-
+    def avg_seq_all(g, file_name, ratio, algo):
         start_time_ratio = time.time()
         aupr = 0
         recall = 0
@@ -356,12 +233,9 @@ if __name__ == '__main__':
         print("avg sequential called for algo - " + str(algo) + " ratio - " + str(ratio))
 
         for single_iter in range(loop):
-
             print("old number of edges - " + str(len(graph_original.edges)) + " for ratio - " + str(ratio))
-            # making original graph adjacency matrix
             adj_original = nx.adjacency_matrix(graph_original).todense()
             starttime = time.time()
-            # finding edges and nodes of original graph
             edges = np.array(list(graph_original.edges))
             nodes = list(range(len(adj_original)))
             np.random.shuffle(edges)
@@ -369,20 +243,18 @@ if __name__ == '__main__':
             edges_train = np.array(edges_original, copy=True)
             np.random.shuffle(edges_train)
             edges_train = random.sample(list(edges_train), int(ratio * (len(edges_train))))
-            # finding training set of edges according to ratio
+
             graph_train = nx.Graph()
-            # making graph based on the training edges
             graph_train.add_nodes_from(nodes)
             graph_train.add_edges_from(edges_train)
             adj_train = nx.adjacency_matrix(graph_train).todense()
-            # making test graph by removing train edges from original
+
             graph_test = nx.Graph()
             graph_test.add_nodes_from(nodes)
             graph_test.add_edges_from(edges_original)
             graph_test.remove_edges_from(edges_train)
             print("new number of edges - " + str(len(graph_train.edges)) + " for ratio - " + str(ratio))
 
-            # sending training graph for probability matrix prediction
             if algo == 'cn': prob_mat = cn(adj_train)
             if algo == 'ra': prob_mat = ra(adj_train)
             if algo == 'car': prob_mat = car(adj_train)
@@ -395,18 +267,14 @@ if __name__ == '__main__':
             if algo == 'clp_id': prob_mat = clp_id_main(adj_train, 25, 1.0)
             if algo == 'nlc': prob_mat = nlc(adj_train)
             if algo == 'cosp': prob_mat = cosp(adj_train)
-            if algo == 'mfi' : prob_mat = mfi(adj_train) 
-            if algo == 'cclp2' : prob_mat = cclp2(adj_train)  
-            if algo == 'lp' : prob_mat = local_path(adj_train) 
-
+            if algo == 'mfi': prob_mat = mfi(adj_train)
+            if algo == 'cclp2': prob_mat = cclp2(adj_train)
+            if algo == 'lp': prob_mat = local_path(adj_train)
 
             prob_mat = normalize(prob_mat)
             endtime = time.time()
             print('{} for probability matrix prediction'.format(endtime - starttime))
 
-            # making adcancecy test from testing graph
-            adj_test = nx.adjacency_matrix(graph_test).todense()
-            # making new arrays to pass to function
             array_true = []
             array_pred = []
             for i in range(len(adj_original)):
@@ -417,21 +285,10 @@ if __name__ == '__main__':
                     if graph_test.has_edge(i, j):
                         array_true.append(1)
                         array_pred.append(prob_mat[i][j])
-            # flattening adjacency matrices
-            '''pred = pred.flatten()
-            adj_original = np.array(adj_original).flatten()
-            adj_test = np.array(adj_test).flatten()'''
+
             pred = array_pred
             adj_test = array_true
-            #adj_test = np.array(adj_test)
-            #adj_train = np.array(adj_train)
-            #X_train, X_test, y_train, y_test = train_test_split(adj_train, adj_train, test_size=0.2, random_state=42)
-            #model = Sequential([
-            #LSTM(50, input_shape=(adj_train.shape[1], adj_test.shape[2])),
-            #Dense(adj_train.shape[2], activation='sigmoid')
-            #])
 
-            # return precision recall pairs for particular thresholds
             prec_per, recall_per, threshold_per = precision_recall_curve(adj_test, pred)
             prec_per = prec_per[::-1]
             recall_per = recall_per[::-1]
@@ -441,12 +298,9 @@ if __name__ == '__main__':
 
             test_pred_label = np.copy(pred)
             a = np.mean(test_pred_label)
-
             for i in range(len(pred)):
-                if pred[i] < a:
-                    test_pred_label[i] = 0
-                else:
-                    test_pred_label[i] = 1
+                test_pred_label[i] = 0 if pred[i] < a else 1
+
             recall_value = recall_score(adj_test, test_pred_label)
             acc_score_value = accuracy_score(adj_test, test_pred_label)
             bal_acc_score_value = balanced_accuracy_score(adj_test, test_pred_label)
@@ -455,17 +309,17 @@ if __name__ == '__main__':
 
             endtime = time.time()
             print('{} for metric calculation'.format(endtime - starttime))
-
             currentDT = datetime.datetime.now()
             print(str(currentDT))
 
-            file_all = open('./result_all_elp/current.txt', 'a')
-            text_inside_single = "single algo = " + algo + " file name = " + file_name + \
-                                 " ratio = " + str(ratio) + " time = " + \
-                                 str(endtime - starttime) + " sec date_time = " + str(currentDT) + "\n"
-            file_all.write(text_inside_single)
-            print(text_inside_single)
-            file_all.close()
+            with open('./result_all_elp/current.txt', 'a') as file_all:
+                text_inside_single = (
+                    "single algo = " + algo + " file name = " + file_name +
+                    " ratio = " + str(ratio) + " time = " +
+                    str(endtime - starttime) + " sec date_time = " + str(currentDT) + "\n"
+                )
+                file_all.write(text_inside_single)
+                print(text_inside_single)
 
             aupr += aupr_value
             recall += recall_value
@@ -477,37 +331,27 @@ if __name__ == '__main__':
             prec += precision_value
 
         currentDT = datetime.datetime.now()
-        print(str(currentDT))
         end_time_ratio = time.time()
-        file_all = open('./result_all_elp/current.txt', 'a')
-        text_inside = "full algo = " + algo + " file name = " + file_name + \
-                           " ratio = " + str(ratio) + " time = " + \
-                           str(end_time_ratio - start_time_ratio) + " date_time = " \
-                           + str(currentDT) + "\n"
-        file_all.write(text_inside)
-        file_all.close()
+        with open('./result_all_elp/current.txt', 'a') as file_all:
+            text_inside = (
+                "full algo = " + algo + " file name = " + file_name +
+                " ratio = " + str(ratio) + " time = " +
+                str(end_time_ratio - start_time_ratio) + " date_time = " + str(currentDT) + "\n"
+            )
+            file_all.write(text_inside)
 
         return aupr / loop, auc / loop, avg_prec / loop
 
-
-    def result_parser_combine(file_name_array,algo_result_all_metric):
-
+    def result_parser_combine(file_name_array, algo_result_all_metric):
         algo_all = algo_result_all_metric
 
         for file_name in file_name_array:
             file_write_name = './result_all_elp/' + file_name + "_combine.xls"
             os.makedirs(os.path.dirname(file_write_name), exist_ok=True)
-            # Workbook is created
             wb_write = Workbook()
-            # add_sheet is used to create sheet.
             AUPR = wb_write.add_sheet('AUPR', cell_overwrite_ok=True)
-            #RECALL = wb_write.add_sheet('RECALL', cell_overwrite_ok=True)
             AUC = wb_write.add_sheet('AUC', cell_overwrite_ok=True)
             AVG_PREC = wb_write.add_sheet('AVG PREC', cell_overwrite_ok=True)
-            #ACC_SCORE = wb_write.add_sheet('ACC SCORE', cell_overwrite_ok=True)
-            #BAL_ACC_SCORE = wb_write.add_sheet('BAL ACC SCORE', cell_overwrite_ok=True)
-            #F1_SCORE = wb_write.add_sheet('F1 SCORE', cell_overwrite_ok=True)
-            #PRECISION = wb_write.add_sheet('PRECISION', cell_overwrite_ok=True)
             sheet_array = [AUPR, AUC, AVG_PREC]
             for sheet_single in sheet_array:
                 sheet_single.write(0, 0, 'Ratio')
@@ -527,39 +371,28 @@ if __name__ == '__main__':
                     for col_read in range(3):
                         col_read += 1
                         print("reading--" + file_name + " --of algo--" + algo)
-                        value = float(main_sheet.cell(row_read, col_read).value)
-                        value = round(value, 3)
+                        value = round(float(main_sheet.cell(row_read, col_read).value), 3)
                         sheet_no = col_read - 1
                         sheet_array[sheet_no].write(row_write, current_algo, value)
-                current_algo = current_algo + 1
+                current_algo += 1
             wb_write.save(file_write_name)
 
         wb_dataset_write = Workbook()
         file_dataset_write_name = './result_all_elp/all_datasets_combine_elp.xls'
         sheet_name_array = ['AUPR', 'AUC', 'AVG PREC']
         AUPR_write = wb_dataset_write.add_sheet(sheet_name_array[0], cell_overwrite_ok=True)
-        #RECALL_write = wb_dataset_write.add_sheet(sheet_name_array[1], cell_overwrite_ok=True)
         AUC_write = wb_dataset_write.add_sheet(sheet_name_array[1], cell_overwrite_ok=True)
         AVG_PREC_write = wb_dataset_write.add_sheet(sheet_name_array[2], cell_overwrite_ok=True)
-        #ACC_SCORE_write = wb_dataset_write.add_sheet(sheet_name_array[4], cell_overwrite_ok=True)
-        #BAL_ACC_SCORE_write = wb_dataset_write.add_sheet(sheet_name_array[5], cell_overwrite_ok=True)
-        #F1_SCORE_write = wb_dataset_write.add_sheet(sheet_name_array[6], cell_overwrite_ok=True)
-        #PRECISION_write = wb_dataset_write.add_sheet(sheet_name_array[7], cell_overwrite_ok=True)
         sheet_dataset_write_array = [AUPR_write, AUC_write, AVG_PREC_write]
         count = 0
         for file_name in file_name_array:
             file_read_name = './result_all_elp/' + file_name + "_combine.xls"
             wb_read = xlrd.open_workbook(file_read_name)
-            AUPR = wb_read.sheet_by_name(sheet_name_array[0])
-            #RECALL = wb_read.sheet_by_name(sheet_name_array[1])
-            AUC = wb_read.sheet_by_name(sheet_name_array[1])
-            AVG_PREC = wb_read.sheet_by_name(sheet_name_array[2])
-            #ACC_SCORE = wb_read.sheet_by_name(sheet_name_array[4])
-            #BAL_ACC_SCORE = wb_read.sheet_by_name(sheet_name_array[5])
-            #F1_SCORE = wb_read.sheet_by_name(sheet_name_array[6])
-            #PRECISION_SCORE = wb_read.sheet_by_name(sheet_name_array[7])
-            sheet_read_array = [AUPR, AUC, AVG_PREC]
-            write_row = file_name_array.index(file_name) + 1
+            sheet_read_array = [
+                wb_read.sheet_by_name(sheet_name_array[0]),
+                wb_read.sheet_by_name(sheet_name_array[1]),
+                wb_read.sheet_by_name(sheet_name_array[2]),
+            ]
             for sheet_no in range(len(sheet_read_array)):
                 sheet_dataset_write_array[sheet_no].write(0, 1, 'Ratio')
                 sheet_dataset_write_array[sheet_no].write(1 + count * 6, 1, '0.1')
@@ -574,52 +407,39 @@ if __name__ == '__main__':
                         read_col = algo_no + 1
                         write_col = algo_no + 2
                         value = sheet_read_array[sheet_no].cell(read_row, read_col).value
-                        print("value read = " + str(value))
-                        # sheet_dataset_write_array[sheet_no].write(count * 6, write_col, str(algo_all[algo_no]).upper())
                         sheet_dataset_write_array[sheet_no].write(0, write_col, str(algo_all[algo_no]).upper())
                         sheet_dataset_write_array[sheet_no].write(write_row, write_col, value)
             count += 1
         wb_dataset_write.save(file_dataset_write_name)
-
 
     def read_txt(filename):
         G = nx.Graph()
         with open(filename, 'r') as file:
             for line in file:
                 edge = line.strip().split()
-                source = int(edge[0])
-                target = int(edge[1])
-                G.add_edge(source, target)
+                if len(edge) >= 2:
+                    G.add_edge(int(edge[0]), int(edge[1]))
         return G
 
-    
-    
     def aupgraph_control_multiple_dataset_all(file_name_array):
         file_write_name = "./datasets_dynamic/data_info/current_all.txt"
-        #file_write_name = './result_all_elp/current_all.txt'
         os.makedirs(os.path.dirname(file_write_name), exist_ok=True)
         algo_ego = ['feature_comm_opti']
-        for algo in algo_ego :
-            if algo not in [] :
-                for file_name in file_name_array:
-                    ds = './datasets_dynamic/' + file_name
-                    G = read_txt(ds+'.txt')
-                    adj_mat_s = nx.adjacency_matrix(G)
-                    n = adj_mat_s.shape[0]
-                    print("nodes = "+str(n))
-                    adj_mat_d = adj_mat_s.todense()
-                    adj = adj_mat_d
-                    auprgraph_all(adj, file_name, algo)
+        for algo in algo_ego:
+            for file_name in file_name_array:
+                ds = './datasets_dynamic/' + file_name
+                G = read_txt(ds + '.txt')
+                adj_mat_s = nx.adjacency_matrix(G)
+                n = adj_mat_s.shape[0]
+                print("nodes = " + str(n))
+                adj_mat_d = adj_mat_s.todense()
+                adj = adj_mat_d
+                auprgraph_all(adj, file_name, algo)
 
-    #algo_result_ego = ['cn', 'aa', 'jc', 'pa', 'cclp','clp_id', 'elp','nlc']
     algo_result_ego = ['feature_comm_opti']
-    
-
-    #file_name_array = ['CollegeMsg','Eu-core','fb-forum','lkml-reply','mathoverflow','mit','radoslaw-email']
-    #file_name_array = ['mit','CollegeMsg','Eu-core','fb-forum','radoslaw-email']
     file_name_array = ['Eu-core']
 
     aupgraph_control_multiple_dataset_all(file_name_array)
-    result_parser_combine(file_name_array,algo_result_ego)
+    result_parser_combine(file_name_array, algo_result_ego)
 
     print('That took {} seconds'.format(time.time() - starttime_full))
